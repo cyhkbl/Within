@@ -139,6 +139,9 @@
     <string name="entry_01">Income</string>
     <string name="entry_02">Transfer</string>
     <string name="entry_03">Tap to add a note…</string>
+    <string name="entry_from_account">From account</string>
+    <string name="entry_to_account">To account</string>
+    <string name="entry_transfer_hint">Move money between the two accounts below. Not counted as income or expense.</string>
     <string name="entry_04">Account</string>
     <string name="entry_05">Today </string>
     <string name="entry_06">Save</string>

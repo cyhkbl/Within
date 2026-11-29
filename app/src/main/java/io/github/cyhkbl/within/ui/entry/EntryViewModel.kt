@@ -18,13 +18,17 @@ data class EntryUiState(
     val amountInput: String = "",
     val categoryId: Long? = null,
     val accountId: Long? = null,
+    /** 转账的转入账户；支出/收入时为空。 */
+    val toAccountId: Long? = null,
     val note: String = "",
     val timestamp: Long = System.currentTimeMillis(),
     val categories: List<CategoryEntity> = emptyList(),
     val accounts: List<AccountEntity> = emptyList(),
     val editingId: Long? = null,
     val savedTick: Int = 0
-)
+) {
+    val isTransfer: Boolean get() = kind == "TRANSFER"
+}
 
 class EntryViewModel(
     private val repo: LedgerRepository,
@@ -54,6 +58,7 @@ class EntryViewModel(
                             timestamp = tx.timestamp,
                             categoryId = tx.categoryId,
                             accountId = tx.accountId,
+                            toAccountId = tx.toAccountId,
                             editingId = tx.id
                         )
                     }
@@ -78,7 +83,10 @@ class EntryViewModel(
                 _state.update { s ->
                     s.copy(
                         accounts = accs,
-                        accountId = s.accountId ?: accs.firstOrNull()?.id
+                        accountId = s.accountId ?: accs.firstOrNull()?.id,
+                        // 转账的转入账户默认取「和转出账户不同的第一个」
+                        toAccountId = s.toAccountId
+                            ?: accs.firstOrNull { it.id != (s.accountId ?: accs.firstOrNull()?.id) }?.id
                     )
                 }
             }
@@ -87,11 +95,19 @@ class EntryViewModel(
 
     fun switchKind(kind: String) {
         _state.update { s ->
-            val filtered = allCategories.filter { it.kind == kind }
+            val transfer = kind == "TRANSFER"
+            val filtered = if (transfer) emptyList() else allCategories.filter { it.kind == kind }
+            // 转出账户保持不变；转入账户不能和转出相同
+            val from = s.accountId
+            val to = if (transfer) {
+                s.toAccountId?.takeIf { it != from }
+                    ?: s.accounts.firstOrNull { it.id != from }?.id
+            } else null
             s.copy(
                 kind = kind,
                 categories = filtered,
-                categoryId = filtered.firstOrNull()?.id
+                categoryId = if (transfer) null else filtered.firstOrNull()?.id,
+                toAccountId = to
             )
         }
     }
@@ -101,7 +117,22 @@ class EntryViewModel(
     }
 
     fun selectAccount(id: Long) {
-        _state.update { it.copy(accountId = id) }
+        _state.update { s ->
+            // 转账时转出账户不能和转入账户撞上，撞了就把转入挪开
+            val to = if (s.isTransfer && s.toAccountId == id) {
+                s.accounts.firstOrNull { it.id != id }?.id
+            } else s.toAccountId
+            s.copy(accountId = id, toAccountId = to)
+        }
+    }
+
+    fun selectToAccount(id: Long) {
+        _state.update { s ->
+            val from = if (s.isTransfer && s.accountId == id) {
+                s.accounts.firstOrNull { it.id != id }?.id
+            } else s.accountId
+            s.copy(toAccountId = id, accountId = from)
+        }
     }
 
     fun setNote(text: String) {
@@ -144,6 +175,11 @@ class EntryViewModel(
         val s = _state.value
         val amount = parseAmount(s.amountInput) ?: return
         val accountId = s.accountId ?: return
+        // 转账必须两个账户都在，而且不能是同一个
+        if (s.isTransfer) {
+            val to = s.toAccountId ?: return
+            if (to == accountId) return
+        }
         viewModelScope.launch {
             val original = editingOriginal
             if (original != null) {
@@ -151,8 +187,9 @@ class EntryViewModel(
                 val updated = original.copy(
                     kind = s.kind,
                     amount = amount,
-                    categoryId = s.categoryId,
+                    categoryId = if (s.isTransfer) null else s.categoryId,
                     accountId = accountId,
+                    toAccountId = if (s.isTransfer) s.toAccountId else null,
                     note = s.note,
                     timestamp = s.timestamp
                 )
@@ -162,8 +199,9 @@ class EntryViewModel(
                 val entity = TransactionEntity(
                     kind = s.kind,
                     amount = amount,
-                    categoryId = s.categoryId,
+                    categoryId = if (s.isTransfer) null else s.categoryId,
                     accountId = accountId,
+                    toAccountId = if (s.isTransfer) s.toAccountId else null,
                     note = s.note,
                     timestamp = s.timestamp,
                     source = "MANUAL"

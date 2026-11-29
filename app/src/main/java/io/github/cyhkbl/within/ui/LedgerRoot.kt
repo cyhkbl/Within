@@ -146,6 +146,7 @@ fun LedgerRoot(repo: LedgerRepository) {
                 onKey = vm::pressKey,
                 onNote = vm::setNote,
                 onAccount = vm::selectAccount,
+                onToAccount = vm::selectToAccount,
                 onTimestamp = vm::setTimestamp,
                 onSave = { vm.save { nav.popBackStack() } },
                 onClose = { nav.popBackStack() }

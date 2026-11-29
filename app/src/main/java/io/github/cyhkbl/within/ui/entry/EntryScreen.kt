@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.cyhkbl.within.data.db.AccountEntity
 import io.github.cyhkbl.within.data.db.CategoryEntity
 import io.github.cyhkbl.within.ui.components.CategoryGlyph
 import io.github.cyhkbl.within.ui.components.SymbolText
@@ -70,9 +71,11 @@ fun EntryScreen(
     onAccount: (Long) -> Unit,
     onTimestamp: (Long) -> Unit,
     onSave: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onToAccount: (Long) -> Unit = {}
 ) {
     var showAccountPicker by remember { mutableStateOf(false) }
+    var showToAccountPicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     val amountText = if (state.amountInput.isEmpty()) "0.00" else state.amountInput
 
@@ -110,29 +113,43 @@ fun EntryScreen(
                 Spacer(Modifier.width(6.dp))
                 KindTab(stringResource(R.string.entry_02), "TRANSFER", state.kind, onKindChange)
             }
+            // 转账没有分类可加，这里留空占位，保证标题仍然居中
             Box(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .clickable { },
+                    .clickable(enabled = !state.isTransfer) { },
                 contentAlignment = Alignment.Center
             ) {
-                SymbolText("add_circle", size = 24.dp)
+                if (!state.isTransfer) {
+                    SymbolText("add_circle", size = 24.dp)
+                }
             }
         }
 
-        // ── 分类网格 ──
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(5),
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp
+        // ── 分类网格 / 转账账户 ──
+        if (state.isTransfer) {
+            TransferAccounts(
+                modifier = Modifier.weight(1f),
+                accounts = state.accounts,
+                fromId = state.accountId,
+                toId = state.toAccountId,
+                onPickFrom = { showAccountPicker = true },
+                onPickTo = { showToAccountPicker = true }
             )
-        ) {
-            items(state.categories, key = { it.id }) { cat ->
-                CategoryCell(cat, cat.id == state.categoryId) { onCategory(cat.id) }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(5),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp
+                )
+            ) {
+                items(state.categories, key = { it.id }) { cat ->
+                    CategoryCell(cat, cat.id == state.categoryId) { onCategory(cat.id) }
+                }
             }
         }
 
@@ -181,16 +198,33 @@ fun EntryScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val account = state.accounts.firstOrNull { it.id == state.accountId }
-            AssistChip(
-                text = account?.name ?: stringResource(R.string.entry_04),
-                icon = "account_balance_wallet",
-                onClick = { showAccountPicker = true }
-            )
-            AssistChip(
-                text = DateUtils.formatDateTime(state.timestamp).substring(5),
-                icon = "schedule",
-                onClick = { showTimePicker = true }
-            )
+            val toAccount = state.accounts.firstOrNull { it.id == state.toAccountId }
+            if (state.isTransfer) {
+                // 转账的两个账户上面已经选过了，这里只留时间
+                AssistChip(
+                    text = DateUtils.formatDateTime(state.timestamp).substring(5),
+                    icon = "schedule",
+                    onClick = { showTimePicker = true }
+                )
+            } else {
+                AssistChip(
+                    text = account?.name ?: stringResource(R.string.entry_04),
+                    icon = "account_balance_wallet",
+                    onClick = { showAccountPicker = true }
+                )
+                AssistChip(
+                    text = DateUtils.formatDateTime(state.timestamp).substring(5),
+                    icon = "schedule",
+                    onClick = { showTimePicker = true }
+                )
+            }
+            if (state.isTransfer && toAccount == null) {
+                AssistChip(
+                    text = stringResource(R.string.entry_to_account),
+                    icon = "arrow_forward",
+                    onClick = { showToAccountPicker = true }
+                )
+            }
         }
 
         Spacer(Modifier.height(10.dp))
@@ -220,9 +254,12 @@ fun EntryScreen(
                     onClick = { onKey("DEL") }
                 )
                 val amountForSave = state.amountInput.toDoubleOrNull() ?: 0.0
+                // 转账还要求两个账户都选好、且不是同一个
+                val transferReady = !state.isTransfer ||
+                    (state.toAccountId != null && state.toAccountId != state.accountId)
                 Button(
                     onClick = onSave,
-                    enabled = amountForSave > 0.0,
+                    enabled = amountForSave > 0.0 && transferReady,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(3f)
@@ -240,7 +277,13 @@ fun EntryScreen(
         if (showAccountPicker) {
             AlertDialog(
                 onDismissRequest = { showAccountPicker = false },
-                title = { Text(stringResource(R.string.entry_04)) },
+                title = {
+                    Text(
+                        stringResource(
+                            if (state.isTransfer) R.string.entry_from_account else R.string.entry_04
+                        )
+                    )
+                },
                 text = {
                     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                         state.accounts.forEach { acc ->
@@ -259,6 +302,33 @@ fun EntryScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = { showAccountPicker = false }) { Text(stringResource(R.string.common_cancel)) }
+                }
+            )
+        }
+
+        if (showToAccountPicker) {
+            AlertDialog(
+                onDismissRequest = { showToAccountPicker = false },
+                title = { Text(stringResource(R.string.entry_to_account)) },
+                text = {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        // 转入账户不能和转出账户相同
+                        state.accounts.filter { it.id != state.accountId }.forEach { acc ->
+                            TextButton(
+                                onClick = {
+                                    onToAccount(acc.id)
+                                    showToAccountPicker = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(acc.name, modifier = Modifier.weight(1f))
+                                Text(MoneyUtils.format(acc.balance))
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showToAccountPicker = false }) { Text(stringResource(R.string.common_cancel)) }
                 }
             )
         }
@@ -286,6 +356,107 @@ fun EntryScreen(
             ) {
                 DatePicker(state = dateState)
             }
+        }
+    }
+}
+
+@Composable
+private fun TransferAccounts(
+    modifier: Modifier = Modifier,
+    accounts: List<AccountEntity>,
+    fromId: Long?,
+    toId: Long?,
+    onPickFrom: () -> Unit,
+    onPickTo: () -> Unit
+) {
+    val from = accounts.firstOrNull { it.id == fromId }
+    val to = accounts.firstOrNull { it.id == toId }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            stringResource(R.string.entry_transfer_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 14.dp)
+        )
+
+        AccountSlot(
+            label = stringResource(R.string.entry_from_account),
+            account = from,
+            icon = "logout",
+            onClick = onPickFrom
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Spacer(Modifier.width(6.dp))
+            SymbolText("arrow_downward", size = 22.dp, color = MaterialTheme.colorScheme.primary)
+        }
+
+        AccountSlot(
+            label = stringResource(R.string.entry_to_account),
+            account = to,
+            icon = "login",
+            onClick = onPickTo
+        )
+    }
+}
+
+@Composable
+private fun AccountSlot(
+    label: String,
+    account: AccountEntity?,
+    icon: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.extraLarge)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SymbolText(icon, size = 22.dp, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    account?.name ?: stringResource(R.string.entry_04),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (account == null) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                )
+            }
+            if (account != null) {
+                Text(
+                    MoneyUtils.format(account.balance),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            SymbolText("chevron_right", size = 20.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

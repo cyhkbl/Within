@@ -72,6 +72,9 @@ fun TransactionDetailScreen(
     val account by produceState<AccountEntity?>(initialValue = null, tx) {
         value = tx?.accountId?.let { repo.accountById(it) }
     }
+    val toAccount by produceState<AccountEntity?>(initialValue = null, tx) {
+        value = tx?.toAccountId?.let { repo.accountById(it) }
+    }
     val refunded by produceState<Long>(initialValue = 0L, txId, reloadTick) {
         value = repo.refundedSum(txId)
     }
@@ -187,7 +190,14 @@ fun TransactionDetailScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                DetailRow(stringResource(R.string.detail_09), account?.name ?: "-")
+                if (current.kind == "TRANSFER" && toAccount != null) {
+                    DetailRow(
+                        stringResource(R.string.detail_09),
+                        (account?.name ?: "-") + " → " + (toAccount?.name ?: "-")
+                    )
+                } else {
+                    DetailRow(stringResource(R.string.detail_09), account?.name ?: "-")
+                }
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 18.dp),
                     color = MaterialTheme.colorScheme.outlineVariant

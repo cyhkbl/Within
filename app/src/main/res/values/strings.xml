@@ -139,6 +139,9 @@
     <string name="entry_01">收入</string>
     <string name="entry_02">转账</string>
     <string name="entry_03">点此输入备注…</string>
+    <string name="entry_from_account">转出账户</string>
+    <string name="entry_to_account">转入账户</string>
+    <string name="entry_transfer_hint">从下面选的两个账户之间转一笔，不计入收支。</string>
     <string name="entry_04">账户</string>
     <string name="entry_05">今天 </string>
     <string name="entry_06">保存</string>
